@@ -20,6 +20,31 @@ SPIR-V itself, with explicit padding computed from the `Offset`
 decorations and a compile-time `size_of` assert per struct. If a shader
 or layout rule ever changes, the build fails loudly instead.
 
+## Why not `vulkano-shaders`?
+
+Upstream's `shader!` macro is a monolith: it compiles GLSL/HLSL/Slang
+with `shaderc`/`slangc` binaries from your `PATH` and generates the
+loader boilerplate too. (Its layout handling is mature — `Padded<T, N>`
+wrappers, matrix/array strides, nalgebra/glam mappings — and it has a
+`bytes:` mode for precompiled SPIR-V.) This crate exists for pipelines
+that don't fit that mold:
+
+- **WGSL-native, in-process build.** Shaders are compiled with naga
+  inside `build.rs` — no Vulkan SDK, no `glslc`/`slangc` on `PATH`, no
+  C toolchain. `shader!(name)` then reflects `$OUT_DIR/<name>.spv`
+  directly; there is no options DSL to learn.
+- **Reflection only.** Module loading/linking stays yours (e.g. linked
+  `_binary_<name>_spv` symbols, batched or cached shader builds,
+  precompiled shader assets) instead of being coupled to the macro's
+  loader generation. The whole crate is one small proc-macro.
+- **Size asserts.** Every generated struct carries a compile-time
+  `size_of` check against the SPIR-V layout, so generator or layout
+  drift fails the build rather than corrupting uniforms at runtime.
+
+If you compile GLSL with shaderc and want the batteries included,
+use upstream `vulkano-shaders`. If you already own your shader
+pipeline and only need layout-exact types from its SPIR-V, use this.
+
 ## Usage
 
 Your `build.rs` compiles shaders with naga and writes `<name>.spv` into
