@@ -8,13 +8,12 @@ layout matches the shader's byte for byte.
 
 ## Why
 
-Hand-mirroring a WGSL uniform block in Rust is a silent-corruption trap.
-WGSL aligns `vec4` members to 16 bytes; a `#[repr(C)]` Rust struct of
+Hand-mirroring a WGSL uniform block in Rust is a silent-corruption
+trap: WGSL aligns `vec4` members to 16 bytes; a `#[repr(C)]` Rust struct of
 `[f32; 4]` arrays packs them at 4 bytes. Every field after that point
 lands at the wrong offset, the shader reads shifted garbage, and
 *nothing fails* — no compile error, no validation error, just wrong
-runtime values. (We shipped exactly this: a missing pad before a `vec4`
-biome-UV transform fed the water pass garbage coordinates.)
+runtime values.
 
 `vulkano-spirv` eliminates the mirror: structs are generated from the
 SPIR-V itself, with explicit padding computed from the `Offset`
@@ -34,32 +33,44 @@ let info = naga::valid::Validator::new(
     naga::valid::Capabilities::all(),
 ).validate(&module).unwrap();
 let words = naga::back::spv::write_vec(&module, &info, &spv_options, None).unwrap();
-fs::write(format!("{out_dir}/water_plane.spv"), bytemuck::cast_slice(&words)).unwrap();
+fs::write(format!("{out_dir}/scene.spv"), bytemuck::cast_slice(&words)).unwrap();
 ```
 
-Then generate and use the types:
+Given a shader with
+
+```wgsl
+struct Uniforms {
+    view_proj: mat4x4<f32>,
+    time: f32,
+    tint: vec4<f32>,
+}
+```
+
+generate and use its types:
 
 ```rust
 #[allow(dead_code)]
 pub mod generated {
-    pub mod water_plane {
-        vulkano_spirv::shader!(water_plane);
+    pub mod scene {
+        vulkano_spirv::shader!(scene);
     }
 }
-pub use generated::water_plane::WaterPlaneUniforms;
+pub use generated::scene::Uniforms;
 
 // Construction sites fill the real fields; generated pads take defaults.
-let uniforms = WaterPlaneUniforms {
+let uniforms = Uniforms {
     view_proj,
-    glb_to_world: GLB_TO_WORLD_SCALE,
-    use_world_y_depth: 1,
-    sin_pitch,
-    world_to_biome_uv: renderer.world_to_biome_uv(),
+    time: elapsed,
+    tint: [1.0, 1.0, 1.0, 1.0],
     ..Default::default()
 };
 ```
 
-Every struct in the shader becomes
+Note `tint` sits at byte offset 80 in the shader (after `time` at 64) —
+the generated struct carries a `_spv_pad` field there so the Rust layout
+matches, instead of packing `tint` at offset 68 and shifting it.
+
+Every struct in the shader is generated as
 `#[repr(C)] #[derive(Clone, Copy, Default, BufferContents)]`
 (plus `Vertex` for a struct literally named `Vertex`). Padding fields
 are named `_spv_pad<N>`; structs without `Offset` decorations (vertex
