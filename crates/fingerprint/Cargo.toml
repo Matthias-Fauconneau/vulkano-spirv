@@ -1,0 +1,1 @@
+package = { name = 'vulkano-spirv-fingerprint', version = '0.0.0', edition = '2024', description = 'Interface fingerprint for SPIR-V modules (stable across body-only edits and constant renumbering)' }
