@@ -156,8 +156,19 @@ use proc_macro::{TokenTree, TokenStream, Ident, Literal, Span, quote};
 	shader_proc(syn::parse_macro_input!(input as MacroInput)).unwrap() 
 }
 
+/// Directory holding `<name>.spv` (+ optional `<name>.iface` fingerprint):
+/// `SHADER_OUT_DIR` when the consuming crate's build graph sets it (a
+/// dedicated shaders crate's build script, via `cargo:rustc-env`), else the
+/// consuming crate's own `OUT_DIR`.
+fn shader_out_dir() -> Result<std::path::PathBuf> {
+	match std::env::var("SHADER_OUT_DIR") {
+		Ok(dir) => Ok(dir.into()),
+		Err(_) => Ok(std::env::var("OUT_DIR")?.into()),
+	}
+}
+
 fn shader_proc(MacroInput(name): MacroInput) -> Result<TokenStream> {
-	let ref spirv = Spirv::new(bytemuck::cast_slice(&std::fs::read(&std::path::Path::new(&std::env::var("OUT_DIR")?).join(name.to_string()+".spv"))?))?;
+	let ref spirv = Spirv::new(bytemuck::cast_slice(&std::fs::read(&shader_out_dir()?.join(name.to_string()+".spv"))?))?;
 	let mut struct_names = vec![];
 	let structs = TokenStream::from_iter(spirv.types().iter().filter_map(|spirv_struct| {
 		let TypeStruct{result_id: struct_id, member_types} = spirv_struct else { return None; };
@@ -228,11 +239,17 @@ fn shader_proc(MacroInput(name): MacroInput) -> Result<TokenStream> {
 	// edits), reference it with `include_bytes!` so this crate recompiles
 	// exactly when the reflected interface changes. Absent fingerprint
 	// (build scripts that don't emit one) degrades to no tracking const.
-	let iface = std::path::Path::new(&std::env::var("OUT_DIR")?).join(format!("{name}.iface"));
+	let iface = shader_out_dir()?.join(format!("{name}.iface"));
 	let tracking = iface.exists().then(|| {
 		let file = TokenTree::Literal(Literal::string(&format!("/{name}.iface")));
-		quote! {
-			const _: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), $file));
+		if std::env::var("SHADER_OUT_DIR").is_ok() {
+			quote! {
+				const _: &[u8] = include_bytes!(concat!(env!("SHADER_OUT_DIR"), $file));
+			}
+		} else {
+			quote! {
+				const _: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), $file));
+			}
 		}
 	});
 	Ok(quote!{$tracking $maybe_define_empty_uniforms_if_not_defined $maybe_define_empty_vertex_if_not_defined $structs})
