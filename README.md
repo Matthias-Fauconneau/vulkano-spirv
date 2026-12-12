@@ -24,10 +24,18 @@ or layout rule ever changes, the build fails loudly instead.
 
 Upstream's `shader!` macro is a monolith: it compiles GLSL/HLSL/Slang
 with `shaderc`/`slangc` binaries from your `PATH` and generates the
-loader boilerplate too. (Its layout handling is mature — `Padded<T, N>`
-wrappers, matrix/array strides, nalgebra/glam mappings — and it has a
-`bytes:` mode for precompiled SPIR-V.) This crate exists for pipelines
-that don't fit that mold:
+loader boilerplate too. Its layout handling is more general than this
+crate's — it wraps members in `Padded<T, N>` newtypes, which can
+express padding *inside* arrays and matrices (per-element/column
+strides) and around external math types (nalgebra/glam) whose layout
+Rust won't adjust. Explicit pads between members, as generated here,
+cannot express intra-aggregate strides; a uniform array whose stride
+exceeds its element size will fail this crate's size assert loudly
+rather than miscompile — use upstream for such shaders. Upstream also
+has a `bytes:` mode for precompiled SPIR-V, including
+`root_path_env: "OUT_DIR"` for build.rs-produced files.
+
+This crate exists for pipelines that don't fit that mold:
 
 - **WGSL-native, in-process build.** Shaders are compiled with naga
   inside `build.rs` — no Vulkan SDK, no `glslc`/`slangc` on `PATH`, no
@@ -41,9 +49,11 @@ that don't fit that mold:
   `size_of` check against the SPIR-V layout, so generator or layout
   drift fails the build rather than corrupting uniforms at runtime.
 
-If you compile GLSL with shaderc and want the batteries included,
-use upstream `vulkano-shaders`. If you already own your shader
-pipeline and only need layout-exact types from its SPIR-V, use this.
+If you compile GLSL with shaderc and want the batteries included —
+or your uniforms use strided arrays/matrices — use upstream
+`vulkano-shaders`. If you already own your shader pipeline (naga
+WGSL in `build.rs`) and only need layout-exact types from its
+SPIR-V for flat uniform blocks, use this.
 
 ## Usage
 
@@ -117,6 +127,12 @@ inputs) are emitted unpadded, as before.
   reference. Unsupported types panic the expansion with the offending
   instruction — extend `type`/`type_size_align` in `src/lib.rs` when
   new shader types appear.
+- Known limit: padding is only inserted *between* struct members.
+  Uniform arrays/matrices whose element stride exceeds the element
+  size (std140-style layouts) are not representable this way; the
+  emitted `size_of` assert fails their build loudly instead of
+  generating a wrong layout. Use upstream `vulkano-shaders`
+  (its `Padded` wrappers handle per-element strides) for those.
 
 ## Scope
 
