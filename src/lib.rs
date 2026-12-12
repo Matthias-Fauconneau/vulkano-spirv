@@ -223,5 +223,17 @@ fn shader_proc(MacroInput(name): MacroInput) -> Result<TokenStream> {
 	let maybe_define_empty_vertex_if_not_defined = (!struct_names.contains(&"Vertex")).then_some(quote!{
 		#[repr(C)]#[derive(Clone,Copy,bytemuck::AnyBitPattern,vulkano::pipeline::graphics::vertex_input::Vertex)] pub struct $vertex {}
 	});
-	Ok(quote!{$maybe_define_empty_uniforms_if_not_defined $maybe_define_empty_vertex_if_not_defined $structs})
+	// Recompilation tracking: if the build script wrote an interface
+	// fingerprint (`<name>.iface` in OUT_DIR, stable across shader-body-only
+	// edits), reference it with `include_bytes!` so this crate recompiles
+	// exactly when the reflected interface changes. Absent fingerprint
+	// (build scripts that don't emit one) degrades to no tracking const.
+	let iface = std::path::Path::new(&std::env::var("OUT_DIR")?).join(format!("{name}.iface"));
+	let tracking = iface.exists().then(|| {
+		let file = TokenTree::Literal(Literal::string(&format!("/{name}.iface")));
+		quote! {
+			const _: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), $file));
+		}
+	});
+	Ok(quote!{$tracking $maybe_define_empty_uniforms_if_not_defined $maybe_define_empty_vertex_if_not_defined $structs})
 }
