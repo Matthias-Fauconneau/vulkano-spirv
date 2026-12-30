@@ -151,6 +151,7 @@ impl syn::parse::Parse for MacroInput {
 
 use proc_macro::TokenStream;
 use proc_macro2::{Ident, Literal, Span};
+use quote::quote;
 
 #[proc_macro] pub fn shader(input: TokenStream) -> TokenStream { 
 	shader_proc(syn::parse_macro_input!(input as MacroInput)).unwrap().into()
