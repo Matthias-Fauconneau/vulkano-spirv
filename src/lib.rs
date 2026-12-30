@@ -32,11 +32,19 @@ fn r#type(spirv: &Spirv, id: Id) -> Result<proc_macro2::TokenStream> {
 fn format(spirv: &Spirv, r#type: Id) -> proc_macro2::TokenStream {
 	fn format(spirv: &Spirv, r#type: Id, component_count: u32) -> proc_macro2::TokenStream {
 		fn format(r#type: &str, width: u32, component_count: u32) -> proc_macro2::TokenStream {
-			let format = proc_macro2::Ident::new(format.as_ref(), proc_macro2::Span::call_site());
-			quote!(#[format(#format)])
+			fn format(format: impl AsRef<str>) -> proc_macro2::TokenStream {
+				let format = proc_macro2::Ident::new(format.as_ref(), proc_macro2::Span::call_site());
+				quote!(#[format(#format)])
+			}
+			let width = width.to_string();
+			format(["R","G","B","A"][..component_count as usize].iter().map(|component| [component, width.as_str()].into_iter()).flatten().collect::<String>()+"_"+r#type)
 		}
-		let width = width.to_string();
-		format(["R","G","B","A"][..component_count as usize].iter().map(|component| [component, width.as_str()].into_iter()).flatten().collect::<String>()+"_"+r#type)
+		let (r#type, width) = match spirv.id(r#type).instruction() { 
+			&TypeInt{width, ..} => ("UINT", width), 
+			&TypeFloat{width, ..} => ("SFLOAT", width), 
+			_ => unimplemented!("type")
+		};
+		format(r#type, width, component_count)
 	}
 	if let &TypeVector{component_count, component_type, ..} = spirv.id(r#type).instruction() { format(spirv, component_type, component_count) } 
 	else { format(spirv, r#type, 1) }
@@ -141,7 +149,7 @@ impl syn::parse::Parse for MacroInput {
 	}
 }
 
-use proc_macro::{TokenStream, TokenTree};
+use proc_macro::TokenStream;
 use proc_macro2::{Ident, Literal, Span};
 
 #[proc_macro] pub fn shader(input: TokenStream) -> TokenStream { 
