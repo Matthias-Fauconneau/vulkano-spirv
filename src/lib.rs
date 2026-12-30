@@ -24,7 +24,7 @@ fn r#type(spirv: &Spirv, id: Id) -> Result<proc_macro2::TokenStream> {
 			let component_type = r#type(spirv, component_type)?;
 			quote!([[#component_type; #row_count]; #column_count])
 		},
-		TypeStruct{..} => proc_macro2::Ident::new(name_from_id(spirv, id).unwrap(), proc_macro2::Span::call_site()).into(),
+		TypeStruct{..} => proc_macro2::TokenTree::Ident(proc_macro2::Ident::new(name_from_id(spirv, id).unwrap(), proc_macro2::Span::call_site())).into(),
 		_ => unimplemented!("Unimplemented type conversion (SPIR-V => Rust)")
 	})
 }
